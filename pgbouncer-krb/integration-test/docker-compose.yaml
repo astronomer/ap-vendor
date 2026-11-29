@@ -1,7 +1,8 @@
 ---
 # End-to-end Kerberos test for ap-pgbouncer-krb, driven by test.py.
 # pgbouncer must log in to an upstream Postgres that only accepts GSSAPI for the
-# `houston` role. PGBOUNCER_IMAGE is the image under test.
+# `houston` role. PGBOUNCER_IMAGE is the image under test. The pgbouncer-* services run
+# it like the platform chart does, the operator-* services like airflow-operator does.
 x-pgbouncer: &pgbouncer
   image: ${PGBOUNCER_IMAGE:?set PGBOUNCER_IMAGE to the image under test}
   environment:
@@ -86,8 +87,94 @@ services:
       - ./krb5.conf:/etc/krb5.conf:ro
       - keytabs:/keytabs:ro
 
+  # airflow-operator's pgbouncer pod (controllers/airflow/pgbouncer_controller.go): pgbouncer,
+  # signaler and metrics-exporter containers sharing a process namespace, the config from a
+  # secret volume, as the PgBouncer CRD's default uid 100 with a read-only root filesystem.
+  # operator-pause owns the process namespace, like the pod's pause container.
+  operator-pause:
+    image: ${PGBOUNCER_IMAGE:?set PGBOUNCER_IMAGE to the image under test}
+    entrypoint: [sleep, infinity]
+    network_mode: none
+
+  # Writes operator/initial/ to the config volume the way kubelet writes a secret volume.
+  # test.py runs it again to update the secret. postgres:17 for GNU `mv -T`.
+  operator-secret:
+    image: postgres:17
+    user: root
+    entrypoint: [/operator/write-secret.sh]
+    command: [/operator/initial]
+    volumes:
+      - ./operator:/operator:ro
+      - operator-config:/etc/pgbouncer
+    network_mode: none
+
+  operator-pgbouncer:
+    <<: *pgbouncer
+    pid: service:operator-pause
+    user: "100"
+    entrypoint: ["/bin/sh", "-c", "touch /tmp/healthy && pgbouncer /etc/pgbouncer/pgbouncer.ini"]
+    volumes:
+      - operator-config:/etc/pgbouncer:ro
+      - ./krb5.conf:/etc/krb5.conf:ro
+      - keytabs:/keytabs:ro
+    depends_on:
+      postgres:
+        condition: service_healthy
+      operator-pause:
+        condition: service_started
+      operator-secret:
+        condition: service_completed_successfully
+    healthcheck:
+      # The operator's readiness probe
+      test: ["CMD", "/bin/sh", "-c", "cat /tmp/healthy && nc -z localhost 6543"]
+      interval: 2s
+      retries: 30
+
+  # Sends pgbouncer SIGHUP when the secret changes.
+  operator-signaler:
+    image: ${PGBOUNCER_IMAGE:?set PGBOUNCER_IMAGE to the image under test}
+    pid: service:operator-pause
+    user: "100"
+    read_only: true
+    tmpfs: [/tmp]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    network_mode: none
+    # The operator's SignalerCommand, with each $ doubled for Compose.
+    entrypoint:
+      - /bin/sh
+      - -c
+      - |
+        while true; do
+          PGBPID=$$(ps | grep 'pgbouncer /etc/pgbouncer/pgbouncer.ini' | grep -v grep | awk '{ print $$1 }')
+          find /etc/pgbouncer/ -not -path '*/\.*' | entr -dnps "(kill -HUP $$PGBPID) && echo 'successfully restarted pgbouncer pid: $$PGBPID'"
+        done
+    volumes:
+      - operator-config:/etc/pgbouncer:ro
+    depends_on:
+      operator-pgbouncer:
+        condition: service_healthy
+    healthcheck:
+      # The operator's liveness probe
+      test: ["CMD", "/bin/sh", "-c", "ps -ef | grep 'entr -dnps (kill -HUP' | grep -v grep"]
+      interval: 2s
+      retries: 30
+
+  operator-exporter:
+    image: ${EXPORTER_IMAGE:-quay.io/astronomer/ap-pgbouncer-exporter:0.12.1-23}
+    network_mode: service:operator-pgbouncer
+    environment:
+      DATABASE_URL: postgresql://airflow_user:not-a-secret@127.0.0.1:6543/pgbouncer?sslmode=disable
+    # The operator runs `exec pgbouncer_exporter server`, but the 0.12.1 exporter is
+    # prometheus-community's, which rejects `server`. Its /entrypoint.sh accepts it.
+    entrypoint: ["/bin/sh", "-c", "until nc -z 127.0.0.1 6543; do sleep 1; done; exec /entrypoint.sh server"]
+    depends_on:
+      operator-pgbouncer:
+        condition: service_healthy
+
 volumes:
   keytabs: {}
+  operator-config: {}
 
 networks:
   krb: {}
