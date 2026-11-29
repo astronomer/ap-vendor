@@ -17,20 +17,27 @@
 
 ##### FIRST STAGE: common - stuff needed at both build and run time
 
-FROM quay.io/astronomer/ap-alpine:3.23.2-1 as common
+FROM quay.io/astronomer/ap-base:2026.11.23 AS common
+USER root
 # Fixed CA bundle for the eMudhra CA compromise, here so the build stage's git
 # fetch trusts the same store as the final image.
-RUN apk upgrade --no-cache && apk add --no-cache 'ca-certificates>=20261020-r0' 'ca-certificates-bundle>=20261020-r0' && update-ca-certificates
+RUN apk upgrade --no-cache && apk add --no-cache ca-certificates 'ca-certificates-bundle>=20260909-r3' && update-ca-certificates
+# pgbouncer links libssl.so.4 (OpenSSL 4). Leave c-ares unpinned: pinning 1.34.6, as
+# pgbouncer/Dockerfile does, brings back CVE-2026-33630.
+# busybox and netcat-openbsd come with ap-base, but are listed because airflow-operator and
+# the platform chart run their tools in this image: ps, grep, awk, find, kill, killall and
+# sleep (busybox) and nc. entr is built below; Wolfi doesn't package it.
 RUN apk add --no-cache --virtual .run-deps \
+      busybox \
       c-ares \
-      entr \
       krb5 \
       krb5-pkinit \
       libevent \
-      libressl
+      netcat-openbsd \
+      so:libssl.so.4
 
 ###### SECOND STAGE: build
-FROM common as build
+FROM common AS build
 RUN apk add --no-cache --virtual .build-deps \
       bash \
       autoconf \
@@ -43,8 +50,22 @@ RUN apk add --no-cache --virtual .build-deps \
       libtool \
       openssl-dev \
       pkgconf \
-      wget \
-      pandoc
+      # pkg.m4, which autogen.sh needs; Alpine's pkgconf includes it
+      pkgconf-dev \
+      wget
+# airflow-operator's signaler sidecar runs entr in this image to SIGHUP pgbouncer when its
+# config changes. Wolfi doesn't package entr, so build it. Stay on 5.7, what Alpine shipped:
+# from 5.8 entr watches the symlinks themselves, so it misses a Kubernetes secret update (only
+# the hidden ..data link changes) and pgbouncer never reloads.
+ARG ENTR_COMMIT=bf7ab3ad39f29576c947f2b976c93b3da041438d
+RUN mkdir /build-entr \
+    && cd /build-entr \
+    && git init \
+    && git remote add origin https://github.com/eradman/entr.git \
+    && git fetch --depth 1 origin "$ENTR_COMMIT" \
+    && git checkout FETCH_HEAD \
+    && ./configure \
+    && make
 # pgbouncer 1.26.1 with our Kerberos patch: the merge of astronomer/pgbouncer#4 on the
 # fork's pgbouncer-1.26.1 branch. Pinned by SHA so a push to the fork can't change the build.
 ARG PGBOUNCER_KRB_COMMIT=8225c87f82f63a00d31330e1723b9576d292d8c6
@@ -61,8 +82,9 @@ RUN mkdir /build \
     && export LIBS="-lgssapi_krb5 -lkrb5 -lk5crypto -lcom_err" \
     && ./autogen.sh \
     && ./configure --prefix=/usr --disable-debug --with-gss --with-openssl \
-    && make \
-    && make install
+    # Skip the man pages: Wolfi has no pandoc to build them, and the image doesn't ship them.
+    && make dist_man_MANS= \
+    && make install dist_man_MANS=
 # construct a modified /build/pgbouncer.ini
 RUN cd /build \
     && cp etc/pgbouncer.ini modified-pgbouncer.ini \
@@ -75,7 +97,7 @@ RUN cd /build \
 
 ##### THIRD STAGE main
 
-FROM common as main
+FROM common AS main
 LABEL maintainer="Astronomer <humans@astronomer.io>"
 
 # Make it possible to override the UID/GID/username of the user running
@@ -94,12 +116,10 @@ RUN addgroup -g $GID -S $USER \
 
 # copy over build output
 COPY --from=build /usr/bin/pgbouncer /usr/bin/pgbouncer
+COPY --from=build /build-entr/entr /usr/bin/entr
 COPY --from=build /usr/share/doc/pgbouncer /usr/share/doc
 COPY --from=build /build/modified-pgbouncer.ini /etc/pgbouncer/pgbouncer.ini
 COPY docker-entrypoint.sh docker-entrypoint.sh
-
-# Pull latest security patches for openssl, expat, zlib
-RUN apk upgrade --no-cache
 
 # setup user, entrypoint, and cmd
 USER $UID

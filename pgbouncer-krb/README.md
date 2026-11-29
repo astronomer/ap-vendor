@@ -6,6 +6,10 @@ The image compiles pgbouncer from [astronomer/pgbouncer](https://github.com/astr
 upstream's 1.26.1 release plus our Kerberos patch. The Dockerfile pins the commit with `PGBOUNCER_KRB_COMMIT`. To pick up a change
 in the fork, update that SHA and bump `version.txt`.
 
+The image is based on the Chainguard (Wolfi) image `quay.io/astronomer/ap-base`. Wolfi doesn't package `entr`, which airflow-operator's
+signaler sidecar runs in this image to reload pgbouncer when its config changes, so the Dockerfile also builds entr 5.7 from source,
+pinned with `ENTR_COMMIT`. Don't move it to 5.8 or later: those versions miss Kubernetes secret updates, as the comment there explains.
+
 ### Environment variables
 
 ```

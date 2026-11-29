@@ -7,3 +7,16 @@ tests:
       group: pgbouncer
       gid: 1001
       uid: 1000
+  test_commands:
+    - command: "pgbouncer --version"
+      expected_result:
+        in: "tls: OpenSSL 4."
+    # Run in this image by airflow-operator (signaler sidecar, probes) and the platform
+    # chart (preStop). `which` fails if any is missing.
+    - command: "which sh klist entr ps grep awk find kill killall sleep cat nc"
+      expected_result:
+        endswith: "/usr/bin/nc"
+    # The signaler reads pids from busybox ps's output; procps ps prints a different table.
+    - command: "readlink -f /usr/bin/ps"
+      expected_result:
+        equals: "/usr/bin/busybox"
