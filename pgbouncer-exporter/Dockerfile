@@ -37,7 +37,7 @@ RUN git init -q . \
 
 RUN CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -o /pgbouncer_exporter .
 
-FROM quay.io/astronomer/ap-base:2026.11.23
+FROM quay.io/astronomer/ap-base:2026.12.4
 
 LABEL maintainer="Astronomer <humans@astronomer.io>"
 
