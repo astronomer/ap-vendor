@@ -34,7 +34,8 @@ RUN set -x ; apk update && apk add --upgrade && \
       py3-setuptools \
       python3 \
       python3-dev \
-      sqlite-libs && \
+      sqlite-libs \
+      wget && \
     rm -fv /usr/lib/python3.*/EXTERNALLY-MANAGED && \
     apk add --no-cache \
       py3-cryptography \

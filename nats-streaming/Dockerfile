@@ -35,10 +35,10 @@ RUN addgroup -g 1000 -S nats-streaming \
 RUN set -eux ; \
 	url="https://github.com/astronomer/ap-nats-streaming-server/releases/download/v${NATS_STREAMING_SERVER}/nats-streaming-server-v${NATS_STREAMING_SERVER}-linux-amd64.zip" ; \
 	sha256=${NATS_STREAMING_SHA256_CHECKSUM} ; \
+	apk add --no-cache ca-certificates ; \
+	apk add --no-cache --virtual buildtmp unzip wget ; \
 	wget -O nats-streaming-server.zip "${url}" ; \
 	echo "${sha256} *nats-streaming-server.zip" | sha256sum -c - ; \
-	apk add --no-cache ca-certificates ; \
-	apk add --no-cache --virtual buildtmp unzip ; \
 	apk upgrade --no-cache ; \
 	unzip nats-streaming-server.zip "nats-streaming-server-v${NATS_STREAMING_SERVER}-linux-amd64/nats-streaming-server" ; \
 	rm nats-streaming-server.zip ; \
