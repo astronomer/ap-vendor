@@ -16,7 +16,7 @@
 # One-off build for PINF-1357. Builds pgbouncer_exporter from source instead of
 # copying the Chainguard binary. Not intended to be merged to main.
 # Upstream master plus the open dependabot PR that changes go.mod, each pinned to a commit.
-ARG GO_VERSION=1.27.2
+ARG GO_VERSION=1.27.4
 FROM golang:${GO_VERSION}-alpine AS builder
 
 RUN apk add --no-cache git
