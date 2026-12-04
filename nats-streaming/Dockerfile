@@ -14,7 +14,7 @@
 # limitations under the License.
 
 # https://quay.io/repository/astronomer/ap-base?tab=tags&tag=latest
-FROM quay.io/astronomer/ap-base:2025.11.3
+FROM quay.io/astronomer/ap-base:2026.12.4
 
 LABEL maintainer="Astronomer <humans@astronomer.io>"
 
@@ -42,11 +42,12 @@ RUN set -eux ; \
 	apk upgrade --no-cache ; \
 	unzip nats-streaming-server.zip "nats-streaming-server-v${NATS_STREAMING_SERVER}-linux-amd64/nats-streaming-server" ; \
 	rm nats-streaming-server.zip ; \
-	mv "nats-streaming-server-v${NATS_STREAMING_SERVER}-linux-amd64/nats-streaming-server" /usr/local/bin ; \
+	mkdir -p /usr/local/bin ; \
+	mv "nats-streaming-server-v${NATS_STREAMING_SERVER}-linux-amd64/nats-streaming-server" /usr/local/bin/ ; \
 	rmdir "nats-streaming-server-v${NATS_STREAMING_SERVER}-linux-amd64" ; \
 	apk del --no-cache --no-network buildtmp
 
-COPY --chown=1000:1000 docker-entrypoint.sh /usr/local/bin
+COPY --chown=1000:1000 docker-entrypoint.sh /usr/local/bin/
 EXPOSE 4222 8222
 USER 1000
 ENTRYPOINT ["docker-entrypoint.sh"]
