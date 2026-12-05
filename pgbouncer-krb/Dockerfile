@@ -45,15 +45,16 @@ RUN apk add --no-cache --virtual .build-deps \
       pkgconf \
       wget \
       pandoc
-    # shallow-fetch only the single commit we care about
+# pgbouncer 1.26.1 with our Kerberos patch: the merge of astronomer/pgbouncer#4 on the
+# fork's pgbouncer-1.26.1 branch. Pinned by SHA so a push to the fork can't change the build.
+ARG PGBOUNCER_KRB_COMMIT=8225c87f82f63a00d31330e1723b9576d292d8c6
 RUN mkdir /build \
     && cd /build \
     && git init \
     && git remote add origin https://github.com/astronomer/pgbouncer.git \
-    && git fetch \
-    && git checkout kerberos-support \
-    && git submodule init \
-    && git submodule update \
+    # shallow-fetch only the single commit we care about
+    && git fetch --depth 1 origin "$PGBOUNCER_KRB_COMMIT" \
+    && git checkout FETCH_HEAD \
     # pull in Kerberos compile- and link-flags…
     && export CPPFLAGS="$(pkgconf --cflags gssapi_krb5)" \
     && export LDFLAGS="$(pkgconf --libs gssapi_krb5)" \

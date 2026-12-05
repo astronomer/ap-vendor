@@ -1,5 +1,11 @@
 ## Pgbouncer with custom gss support
 
+### Source
+
+The image compiles pgbouncer from [astronomer/pgbouncer](https://github.com/astronomer/pgbouncer): branch `pgbouncer-1.26.1`, which is
+upstream's 1.26.1 release plus our Kerberos patch. The Dockerfile pins the commit with `PGBOUNCER_KRB_COMMIT`. To pick up a change
+in the fork, update that SHA and bump `version.txt`.
+
 ### Environment variables
 
 ```
@@ -40,6 +46,12 @@ chart runs them: read-only root filesystem with a writable `/tmp`, all capabilit
   GSSAPI-authenticated as `houston@KRB.TEST`. This also holds as an arbitrary UID with GID 0, the way OpenShift runs it.
 - Clients log in to pgbouncer with `md5` or SCRAM passwords, and a wrong password is refused.
 - With `server_gssauth_negotiate = disable`, the login is refused.
+- A `search_path` set with `SET` after connecting (what Houston's Prisma client does when its URL has `pgbouncer=true`, as the
+  Kerberos setup docs require) applies to that client, and the next client on
+  the same server connection gets the default back. A `search_path` passed at startup is marked as an expected failure: on
+  PostgreSQL 17 and older, pgbouncer 1.26 drops it once a server connection is reused
+  ([pgbouncer/pgbouncer#1633](https://github.com/pgbouncer/pgbouncer/issues/1633)). When upstream fixes that, the test passes,
+  which fails the run so the marker gets removed.
 - After its tickets expire, pgbouncer gets new ones from its keytab and still logs in. This test waits about 75 seconds.
 
 CI runs it in the `integration-test` job, and releases wait for it. To run it locally, build the image and point the test at it:
