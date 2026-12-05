@@ -16,6 +16,9 @@ tests:
     - command: which curator
       expected_result:
         equals: "/usr/bin/curator"
+    - command: which wget
+      expected_result:
+        equals: "/usr/bin/wget"
 
 docker:
   entrypoint: "/bin/sleep 1m"

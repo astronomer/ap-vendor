@@ -14,7 +14,7 @@
 # limitations under the License.
 
 # https://quay.io/repository/astronomer/ap-base?tab=tags
-FROM quay.io/astronomer/ap-base:2026.11.23
+FROM quay.io/astronomer/ap-base:2026.12.4
 LABEL maintainer="Astronomer <humans@astronomer.io>"
 
 ARG BUILD_NUMBER=-1
@@ -34,7 +34,8 @@ RUN set -x ; apk update && apk add --upgrade && \
       py3-setuptools \
       python3 \
       python3-dev \
-      sqlite-libs && \
+      sqlite-libs \
+      wget && \
     rm -fv /usr/lib/python3.*/EXTERNALLY-MANAGED && \
     apk add --no-cache \
       py3-cryptography \
